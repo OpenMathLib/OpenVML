@@ -4,7 +4,7 @@
 Travis CI:[![Build Status](https://travis-ci.org/xianyi/OpenVML.svg?branch=master)](https://travis-ci.org/xianyi/OpenVML)
 AppVeyor:[![Build Status](https://ci.appveyor.com/api/projects/status/github/xianyi/openvml?branch=master&svg=true)](https://ci.appveyor.com/project/xianyi/openvml)
 
-OpenVML is an open soruce vector math library.
+OpenVML is an open source vector math library.
 
 ## Support Processors and OS
 
