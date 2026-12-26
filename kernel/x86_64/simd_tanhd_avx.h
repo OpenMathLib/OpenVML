@@ -37,75 +37,57 @@ static inline v4sd simd_tanh4d(const v4sd s128d)
     v4sd temp0d;
     v4sd temp1d;
     v4sd temp2d;
-    v4sd temp3d;
     v4sd tempz;
-    v4sd temps;
     v4sd tempx_0;
     v4sd temp1dz;
-    v4sd temp2dz;
     v4sd zero = simd_zerod;
+    v4sd neg_zero = _mm256_set1_pd(-0.0);
 
-    /*
-     * if (x == 0.0)
-     * return(x);
-     */
     temp0d = simd_cmpeqd(s128d, zero);
-
-    /*
-     * z = fabs(x);
-     * if (z > 0.5 * MAXLOG)
-     * {
-     * if (x > 0)
-     * return(1.0);
-     * else
-     * return(-1.0);
-     * }
-     */
-    temp1d = simd_cmpltd(s128d, zero);
-    tempz = simd_ord(simd_andd(temp1d, simd_subd(zero, s128d)), simd_andnotd(temp1d, s128d));
+    tempz = simd_andnotd(neg_zero, s128d);
     temp1d = simd_cmpltd(simd_muld(*(v4sd *) tanhd_0p5, *(v4sd *) tanhd_max_log), tempz);
 
     tempx_0 = simd_cmpltd(zero, s128d);
-    temp1dz = simd_ord(simd_andd(tempx_0, *(v4sd *) tanhd_minus_1p0),
-                 simd_andnotd(tempx_0, *(v4sd *) tanhd_1p0));
-
-    /*
-     * if (z >= 0.625) {
-     * s = exp(2.0 * z);
-     * z = 1.0 - 2.0 / (s + 1.0);
-     * if (x < 0)
-     * z = -z;
-     * }
-     */
+    temp1dz = _mm256_blendv_pd(*(v4sd *) tanhd_1p0, *(v4sd *) tanhd_minus_1p0, tempx_0);
 
     temp2d = simd_cmpled(*(v4sd *) tanhd_stf, tempz);
-    temp3d = simd_muld(*(v4sd *) tanhd_2p0, tempz);
-    temps = simd_exp4d(temp3d);
-    temp2dz = simd_subd(*(v4sd *) tanhd_1p0,
-                  simd_divd(*(v4sd *) tanhd_2p0, simd_addd(temps, *(v4sd *) tanhd_1p0)));
+    int exp_mask = _mm256_movemask_pd(temp2d);
 
-    temp2dz = simd_ord(simd_andd(tempx_0, temp2dz),
-                 simd_andnotd(tempx_0, simd_subd(zero, temp2dz)));
-    /*
-     * else {
-     * if (x == 0.0)
-     * return(x);
-     * s = x * x;
-     * z = polevl(s, tanhd_p, 2)/p1evl(s, tanhd_q, 3);
-     * z = x * s * z;
-     * z = x + z;
-     * }
-     * return(z);
-     */
-    temps = simd_muld(s128d, s128d);
-    tempz = simd_divd(simd_polevld(temps, (v4sd *) tanhd_p, 2),
-                  simd_p1evld(temps, (v4sd *) tanhd_q, 3));
+    if (exp_mask == 0) {
+        v4sd temps = simd_muld(s128d, s128d);
+        tempz = simd_divd(simd_polevld(temps, (v4sd *) tanhd_p, 2),
+                          simd_p1evld(temps, (v4sd *) tanhd_q, 3));
+        tempz = simd_muld(simd_muld(s128d, temps), tempz);
+        tempz = simd_addd(s128d, tempz);
+    } else if (exp_mask == 0xF) {
+        if (_mm256_movemask_pd(temp1d) == 0xF) {
+            tempz = temp1dz;
+        } else {
+            v4sd temp3d = simd_muld(*(v4sd *) tanhd_2p0, tempz);
+            v4sd temps = simd_exp4d(temp3d);
+            v4sd temp2dz = simd_subd(*(v4sd *) tanhd_1p0,
+                                     simd_divd(*(v4sd *) tanhd_2p0,
+                                               simd_addd(temps, *(v4sd *) tanhd_1p0)));
+            tempz = _mm256_blendv_pd(simd_subd(zero, temp2dz), temp2dz, tempx_0);
+        }
+    } else {
+        v4sd temp3d = simd_muld(*(v4sd *) tanhd_2p0, tempz);
+        v4sd temps = simd_exp4d(temp3d);
+        v4sd temp2dz = simd_subd(*(v4sd *) tanhd_1p0,
+                                 simd_divd(*(v4sd *) tanhd_2p0,
+                                           simd_addd(temps, *(v4sd *) tanhd_1p0)));
+        temp2dz = _mm256_blendv_pd(simd_subd(zero, temp2dz), temp2dz, tempx_0);
 
-    tempz = simd_muld(simd_muld(s128d, temps), tempz);
-    tempz = simd_addd(s128d, tempz);
-    tempz = simd_ord(simd_andd(temp2d, temp2dz), simd_andnotd(temp2d, tempz));
-    tempz = simd_ord(simd_andd(temp1d, temp1dz), simd_andnotd(temp1d, tempz));
-    tempz = simd_ord(simd_andd(temp0d, zero), simd_andnotd(temp0d, tempz));
+        temps = simd_muld(s128d, s128d);
+        tempz = simd_divd(simd_polevld(temps, (v4sd *) tanhd_p, 2),
+                          simd_p1evld(temps, (v4sd *) tanhd_q, 3));
+        tempz = simd_muld(simd_muld(s128d, temps), tempz);
+        tempz = simd_addd(s128d, tempz);
+        tempz = _mm256_blendv_pd(tempz, temp2dz, temp2d);
+    }
+
+    tempz = _mm256_blendv_pd(tempz, temp1dz, temp1d);
+    tempz = simd_andnotd(temp0d, tempz);
 
     return tempz;
 }
