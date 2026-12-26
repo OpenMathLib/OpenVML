@@ -73,82 +73,20 @@ static inline v4sd simd_ln4d(const v4sd a)
     v4sd temp4d;
     v4sd temp5d;
     v4sd temp6d;
-    v4sd temp7d;
-    v4sd temp8d;
-    v4sd temp9d;
     v4sd tempef;
     v4sd tempz;
-    v4sd tempz1;
-    v4sd tempz2;
-    v4sd tempx;
-    v4sd tempy;
-    v8si temp1i;
-    v8si temp2i;
-    v8si temp3i;
-    v8si tempe;
-    v8si tempq;
-    v4sd temp0dz;
-    v4sd temp1dz;
     v4sd temp2dz;
-    v4sd temp3dz;
-    v4sd temp4dz;
     v4sd src = a;
 
-    /*if (isnan(x))
-     * return(x);
-     */
-    temp0d = simd_cmpeqd(src, src); // if not nan return 2.0,else return 0.0
-
-    /*if (x == INFINITY)
-     * return(x);
-     */
-
+    temp0d = simd_cmpeqd(src, src);
     temp1d = simd_cmpeqd(src, *(v4sd *) ln_inf);
-
-    /*
-     * if (x <= 0.0) {
-     *   if (x == 0.0) {
-     *     return (-INFINITY);
-     *   } else {
-     *     return (NAN);
-     *   }
-     * }
-     */
 
     temp2d = simd_cmpled(src, simd_zerod);
     temp3d = simd_cmpeqd(src, simd_zerod);
-    temp2dz = simd_ord(simd_andd(temp3d, *(v4sd *) ln_minus_inf), simd_andnotd(temp3d, *(v4sd *) ln_vnan));
+    temp2dz = _mm256_blendv_pd(*(v4sd *) ln_vnan, *(v4sd *) ln_minus_inf, temp3d);
 
     // x = frexp(x, &e);
-    src = simd_frexpd(src, &tempe);
-    ((double *) &tempef)[0] = ((int *) &tempe)[1];
-    ((double *) &tempef)[1] = ((int *) &tempe)[3];
-    ((double *) &tempef)[2] = ((int *) &tempe)[5];
-    ((double *) &tempef)[3] = ((int *) &tempe)[7];
-
-    /*
-     * if ((e > 2) || (e < -2)) {
-     * if (x < SQRTH) {
-     * e -= 1;
-     * z = x - 0.5;
-     * y = 0.5 * z + 0.5;
-     * }
-     * else {
-     * z = x - 0.5;
-     * z -= 0.5;
-     * y = 0.5 * x + 0.5;
-     * }
-     *
-     * x = z / y;
-     * z = x * x;
-     * z = x * (z * polevl(z, ln_r, 2) / p1evl(z, ln_s, 3));
-     * y = e;
-     * z = z - y * 2.121944400546905827679e-4;
-     * z = z + x;
-     * z = z + e * 0.693359375;
-     * goto ldone;
-     * }
-     */
+    src = simd_frexpd_expd(src, &tempef);
 
     // e < -2 || e > 2
     temp3d = simd_ord(simd_cmpltd(*(v4sd *) ln_2p0, tempef),
@@ -156,67 +94,80 @@ static inline v4sd simd_ln4d(const v4sd a)
 
     temp4d = simd_cmpltd(src, *(v4sd *) & ln_sqrt);
     temp5d = simd_subd(tempef, *(v4sd *) & ln_1p0);
-    tempef = simd_ord(simd_andd(temp4d, temp5d), simd_andnotd(temp4d, tempef));
-    temp5d = simd_subd(src, *(v4sd *) ln_0p5);
-    temp6d = simd_subd(temp5d, *(v4sd *) ln_0p5);
-    tempz1 = simd_ord(simd_andd(temp4d, temp5d), simd_andnotd(temp4d, temp6d));
-    temp5d = simd_addd(simd_muld(*(v4sd *) ln_0p5, src), *(v4sd *) ln_0p5);
-    temp6d = simd_addd(simd_muld(*(v4sd *) ln_0p5, tempz1), *(v4sd *) ln_0p5);
+    tempef = _mm256_blendv_pd(tempef, temp5d, temp4d);
 
-    tempy = simd_ord(simd_andd(temp4d, temp6d), simd_andnotd(temp4d, temp5d));
-    tempx = simd_divd(tempz1, tempy);
-    tempz1 = simd_muld(tempx, tempx);
+    int branch_mask = _mm256_movemask_pd(temp3d);
+    if (branch_mask == 0xF) {
+        temp5d = simd_subd(src, *(v4sd *) ln_0p5);
+        temp6d = simd_subd(temp5d, *(v4sd *) ln_0p5);
+        v4sd tempz1 = _mm256_blendv_pd(temp6d, temp5d, temp4d);
+        temp5d = simd_addd(simd_muld(*(v4sd *) ln_0p5, src), *(v4sd *) ln_0p5);
+        temp6d = simd_addd(simd_muld(*(v4sd *) ln_0p5, tempz1), *(v4sd *) ln_0p5);
 
-    tempz1 = simd_muld(tempx, simd_divd(simd_muld(tempz1, simd_polevld(tempz1, (v4sd *) ln_r, 2)),
-                                        simd_p1evld(tempz1, (v4sd *) ln_s, 3)));
-    tempy = tempef;
-    tempz1 = simd_subd(tempz1, simd_muld(tempy, *(v4sd *) ln_const1));
-    tempz1 = simd_addd(tempz1, tempx);
-    tempz1 = simd_addd(tempz1, simd_muld(tempef, *(v4sd *) ln_const2));
+        v4sd tempy = _mm256_blendv_pd(temp5d, temp6d, temp4d);
+        v4sd tempx = simd_divd(tempz1, tempy);
+        tempz1 = simd_muld(tempx, tempx);
 
-    /*
-     * if (x < SQRTH) {
-     * e -= 1;
-     * x = ldexp(x, 1) - 1.0;
-     * }
-     * else {
-     * x = x - 1.0;
-     * }
-     * z = x * x;
-     * y = x * (z * polevl(x, ln_p, 5) / p1evl(x, ln_q, 5));
-     *
-     * if (e)
-     * y = y - e * 2.121944400546905827679e-4;
-     * y = y - ldexp(z, -1);
-     * z = x + y;
-     * if (e)
-     * z = z + e * 0.693359375;
-     *
-     * ldone:
-     * return (z);
-     */
+        tempz1 = simd_muld(tempx, simd_divd(simd_muld(tempz1, simd_polevld(tempz1, (v4sd *) ln_r, 2)),
+                                            simd_p1evld(tempz1, (v4sd *) ln_s, 3)));
+        tempz1 = simd_subd(tempz1, simd_muld(tempef, *(v4sd *) ln_const1));
+        tempz1 = simd_addd(tempz1, tempx);
+        tempz = simd_addd(tempz1, simd_muld(tempef, *(v4sd *) ln_const2));
+    } else if (branch_mask == 0) {
+        v4sd tempx = _mm256_blendv_pd(
+            simd_subd(src, *(v4sd *) ln_1p0),
+            simd_subd(simd_muld(src, *(v4sd *) ln_2p0), *(v4sd *) ln_1p0),
+            temp4d);
 
-    tempx = simd_ord(simd_andd(temp4d, simd_subd(simd_muld(src, *(v4sd *) ln_2p0),
-				*(v4sd *) ln_1p0)), simd_andnotd(temp4d, simd_subd(src, *(v4sd *)
-				ln_1p0)));
+        v4sd tempz2 = simd_muld(tempx, tempx);
+        v4sd tempy = simd_muld(tempx, simd_divd(simd_muld(tempz2, simd_polevld(tempx, (v4sd *) ln_p, 5)),
+                                                simd_p1evld(tempx, (v4sd *) ln_q, 5)));
 
-    tempz2 = simd_muld(tempx, tempx);
-    tempy = simd_muld(tempx, simd_divd(simd_muld(tempz2, simd_polevld(tempx, (v4sd *) ln_p, 5)),
-				simd_p1evld(tempx, (v4sd *) ln_q, 5)));
+        temp5d = simd_cmpeqd(tempef, simd_zerod);
+        tempy = _mm256_blendv_pd(simd_subd(tempy, simd_muld(tempef, *(v4sd *) ln_const1)), tempy, temp5d);
 
-    temp5d = simd_cmpeqd(tempef, simd_zerod);
-    tempy = simd_ord(simd_andd(temp5d, tempy),
-                 simd_andnotd(temp5d, simd_subd(tempy, simd_muld(tempef, *(v4sd *) ln_const1))));
+        tempy = simd_subd(tempy, simd_muld(tempz2, *(v4sd *) ln_0p5));
+        tempz2 = simd_addd(tempy, tempx);
+        tempz = _mm256_blendv_pd(simd_addd(tempz2, simd_muld(tempef, *(v4sd *) ln_const2)), tempz2, temp5d);
+    } else {
+        temp5d = simd_subd(src, *(v4sd *) ln_0p5);
+        temp6d = simd_subd(temp5d, *(v4sd *) ln_0p5);
+        v4sd tempz1 = _mm256_blendv_pd(temp6d, temp5d, temp4d);
+        temp5d = simd_addd(simd_muld(*(v4sd *) ln_0p5, src), *(v4sd *) ln_0p5);
+        temp6d = simd_addd(simd_muld(*(v4sd *) ln_0p5, tempz1), *(v4sd *) ln_0p5);
 
-    tempy = simd_subd(tempy, simd_muld(tempz2, *(v4sd *) ln_0p5));
-    tempz2 = simd_addd(tempy, tempx);
-    tempz2 = simd_ord(simd_andd(temp5d, tempz2),
-                 simd_andnotd(temp5d, simd_addd(tempz2, simd_muld(tempef, *(v4sd *) ln_const2))));
+        v4sd tempy = _mm256_blendv_pd(temp5d, temp6d, temp4d);
+        v4sd tempx = simd_divd(tempz1, tempy);
+        tempz1 = simd_muld(tempx, tempx);
 
-    tempz = simd_ord(simd_andd(temp3d, tempz1), simd_andnotd(temp3d, tempz2));
-    tempz = simd_ord(simd_andd(temp2d, temp2dz), simd_andnotd(temp2d, tempz));
-    tempz = simd_ord(simd_andd(temp1d, src), simd_andnotd(temp1d, tempz));
-    tempz = simd_ord(simd_andd(temp0d, tempz), simd_andnotd(temp0d, *(v4sd *) ln_vnan));
+        tempz1 = simd_muld(tempx, simd_divd(simd_muld(tempz1, simd_polevld(tempz1, (v4sd *) ln_r, 2)),
+                                            simd_p1evld(tempz1, (v4sd *) ln_s, 3)));
+        tempz1 = simd_subd(tempz1, simd_muld(tempef, *(v4sd *) ln_const1));
+        tempz1 = simd_addd(tempz1, tempx);
+        tempz1 = simd_addd(tempz1, simd_muld(tempef, *(v4sd *) ln_const2));
+
+        tempx = _mm256_blendv_pd(
+            simd_subd(src, *(v4sd *) ln_1p0),
+            simd_subd(simd_muld(src, *(v4sd *) ln_2p0), *(v4sd *) ln_1p0),
+            temp4d);
+
+        v4sd tempz2 = simd_muld(tempx, tempx);
+        tempy = simd_muld(tempx, simd_divd(simd_muld(tempz2, simd_polevld(tempx, (v4sd *) ln_p, 5)),
+                                           simd_p1evld(tempx, (v4sd *) ln_q, 5)));
+
+        temp5d = simd_cmpeqd(tempef, simd_zerod);
+        tempy = _mm256_blendv_pd(simd_subd(tempy, simd_muld(tempef, *(v4sd *) ln_const1)), tempy, temp5d);
+
+        tempy = simd_subd(tempy, simd_muld(tempz2, *(v4sd *) ln_0p5));
+        tempz2 = simd_addd(tempy, tempx);
+        tempz2 = _mm256_blendv_pd(simd_addd(tempz2, simd_muld(tempef, *(v4sd *) ln_const2)), tempz2, temp5d);
+
+        tempz = _mm256_blendv_pd(tempz2, tempz1, temp3d);
+    }
+
+    tempz = _mm256_blendv_pd(tempz, temp2dz, temp2d);
+    tempz = _mm256_blendv_pd(tempz, src, temp1d);
+    tempz = _mm256_blendv_pd(*(v4sd *) ln_vnan, tempz, temp0d);
 
     return tempz;
 }

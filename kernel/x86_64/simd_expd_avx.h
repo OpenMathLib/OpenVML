@@ -73,19 +73,13 @@ static inline v4sd simd_exp4d(const v4sd s256d)
     v4sd temp0d;
     v4sd temp1d;
     v4sd temp2d;
-    v4sd temp3d;
-    v4sd temp4d;
-    v8si temp0i;
-    v4sd tempsign;
     v4sd tempx;
     v4sd temppx;
-    v8si tempn;
     v4si tempnx;
     v4sd tempxx;
     v4sd tempz;
 
     // if (isnan(x)) return(x);
-
     temp0d = simd_cmpeqd(s256d, s256d); //if true not nan, else is nan
     /*
      * if (x > MAXLOG) {
@@ -95,7 +89,6 @@ static inline v4sd simd_exp4d(const v4sd s256d)
      * return (0.0);
      * }
      */
-
     temp1d = simd_cmpltd(*(v4sd *) exp_max_log, s256d);
     temp2d = simd_cmpltd(s256d, *(v4sd *) exp_min_log);
 
@@ -105,21 +98,7 @@ static inline v4sd simd_exp4d(const v4sd s256d)
      * x -= px * C2;
      */
     temppx = simd_floord(simd_addd(simd_muld(*(v4sd *) exp_log2e, s256d), *(v4sd *) expd_0p5));
-
-    /*
-     *((int*)&tempn+1) = ((int)*((double*)&temppx));
-     *((int*)&tempn+3) = ((int)*((double*)&temppx+1));
-     *((int*)&tempn+5) = ((int)*((double*)&temppx+2));
-     *((int*)&tempn+7) = ((int)*((double*)&temppx+3));
-     */
-
     tempnx = simd_cvtd_w(temppx);
-
-    // TODO: Using AVX
-    ((int *) &tempn)[1] = ((int *) &tempnx)[0];
-    ((int *) &tempn)[3] = ((int *) &tempnx)[1];
-    ((int *) &tempn)[5] = ((int *) &tempnx)[2];
-    ((int *) &tempn)[7] = ((int *) &tempnx)[3];
 
     tempx = simd_subd(s256d, simd_muld(temppx, *(v4sd *) exp_vc1));
     tempx = simd_subd(tempx, simd_muld(temppx, *(v4sd *) exp_vc2));
@@ -130,21 +109,33 @@ static inline v4sd simd_exp4d(const v4sd s256d)
      * x = px / (polevl(xx, exp_q, 3) - px);
      * x = 1.0 + 2.0 * x;
      */
-
     tempxx = simd_muld(tempx, tempx);
     temppx = simd_muld(tempx, simd_polevld(tempxx, (v4sd *) exp_p, 2));
     tempx = simd_divd(temppx, simd_subd(simd_polevld(tempxx, (v4sd *) exp_q, 3), temppx));
     tempx = simd_addd(*(v4sd *) expd_1p0, simd_muld(*(v4sd *) expd_2p0, tempx));
 
     // x = ldexp(x, n);
-    // return(x);
-    tempx = simd_ldexpd(tempx, tempn);
-    tempz = simd_ord(simd_andd(temp2d, simd_zerod), simd_andnotd(temp2d, tempx));
-    tempz = simd_ord(simd_andd(temp1d, *(v4sd *) exp_vinf), simd_andnotd(temp1d, tempz));
-    tempz = simd_ord(simd_andd(temp0d, tempz), simd_andnotd(temp0d, *(v4sd *) exp_vnan));
-    
+#ifdef __AVX2__
+    {
+        v8si exp_shift = _mm256_slli_epi64(_mm256_cvtepi32_epi64(tempnx), 52);
+        tempx = _mm256_castsi256_pd(_mm256_add_epi64(_mm256_castpd_si256(tempx), exp_shift));
+    }
+#else
+    {
+        v4si z128 = _mm_setzero_si128();
+        v4si lo = _mm_unpacklo_epi32(z128, tempnx);
+        v4si hi = _mm_unpackhi_epi32(z128, tempnx);
+        v8si tempn = _mm256_insertf128_si256(_mm256_castsi128_si256(lo), hi, 1);
+        tempx = simd_ldexpd(tempx, tempn);
+    }
+#endif
+
+    tempz = simd_andnotd(temp2d, tempx);
+    tempz = _mm256_blendv_pd(tempz, *(v4sd *) exp_vinf, temp1d);
+    tempz = _mm256_blendv_pd(*(v4sd *) exp_vnan, tempz, temp0d);
+
     // exp(0) = 1
-    temp0d = simd_cmpeqd(s256d, simd_zerod); //if true not nan, else is nan
-    tempz = simd_ord(simd_andd(temp0d, *(v4sd *) expd_1p0), simd_andnotd(temp0d, tempz));
+    temp0d = simd_cmpeqd(s256d, simd_zerod);
+    tempz = _mm256_blendv_pd(tempz, *(v4sd *) expd_1p0, temp0d);
     return tempz;
 }

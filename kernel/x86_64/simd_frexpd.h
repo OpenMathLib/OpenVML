@@ -50,49 +50,52 @@ static ALIGN32_BEG int frexp_zero[8] ALIGN32_END = { 0, 0, 0, 0, 0, 0, 0, 0 };
 
 static inline v4sd simd_frexpd(const v4sd mx, v8si * pmw2)
 {
-    v4sd y;
-    v8si temp0i;
-    v8si temp1i;
-    v8si temp2i;
-    v4sd tempcmp;
-    v4sd tempintcmp;
+    v4sd tempcmp = simd_cmpeqd(mx, simd_zerod);
+    v4sd mant = simd_ord(simd_andd(mx, *(v4sd *) frexp_800f), *(v4sd *) frexp_3fe0);
+    v4sd y = simd_andnotd(tempcmp, mant);
 
-    tempcmp = simd_cmpeqd(mx, simd_zerod);
-    temp1i = simd_orw(*(v8si *) frexp_3fe0, simd_andw(*(v8si *) & mx, *(v8si *) frexp_800f));
-    y = simd_ord(simd_andd(tempcmp, simd_zerod), simd_andnotd(tempcmp, *(v4sd *) & temp1i));
+    v8si e = simd_andw(_mm256_castpd_si256(mx), *(v8si *) ldexp_7ff);
+    e = simd_srliw(e, 20);
+    e = simd_subw(e, *(v8si *) frexp_1022);
+    *pmw2 = simd_andnotw(_mm256_castpd_si256(tempcmp), e);
 
-    *pmw2 = simd_andw(*(v8si *) & mx, *(v8si *) ldexp_7ff);
-    *pmw2 = simd_srliw(*pmw2, 20);
-    *pmw2 = simd_subw(*pmw2, *(v8si *) frexp_1022);
+    return y;
+}
 
-    tempintcmp =
-        simd_ord(simd_andd(tempcmp, *(v4sd *) frexp_ffff),
-                 simd_andnotd(tempcmp, *(v4sd *) frexp_zero));
-    *pmw2 =
-        simd_orw(simd_andw(*(v8si *) & tempintcmp, *(v8si *) frexp_zero),
-                 simd_andnotw(*(v8si *) & tempintcmp, *pmw2));
+static inline v4sd simd_frexpd_expd(const v4sd mx, v4sd * pexpd)
+{
+    v4sd tempcmp = simd_cmpeqd(mx, simd_zerod);
+    v4sd mant = simd_ord(simd_andd(mx, *(v4sd *) frexp_800f), *(v4sd *) frexp_3fe0);
+    v4sd y = simd_andnotd(tempcmp, mant);
+
+    v8si e = simd_andw(_mm256_castpd_si256(mx), *(v8si *) ldexp_7ff);
+    e = simd_srliw(e, 20);
+    e = simd_subw(e, *(v8si *) frexp_1022);
+    e = simd_andnotw(_mm256_castpd_si256(tempcmp), e);
+
+    v4si lo = _mm256_castsi256_si128(e);
+    v4si hi = _mm256_extractf128_si256(e, 1);
+    v4si packed = _mm_castps_si128(_mm_shuffle_ps(_mm_castsi128_ps(lo),
+                                                  _mm_castsi128_ps(hi),
+                                                  _MM_SHUFFLE(3, 1, 3, 1)));
+    *pexpd = _mm256_cvtepi32_pd(packed);
 
     return y;
 }
 
 static inline v4sd simd_ldexpd(const v4sd mx, const v8si mpw)
 {
-    v4sd y;
-    v8si temp0i;
-    v8si yi;
-    v4sd temp0d;
-
-    temp0d = simd_cmpeqd(mx, simd_zerod);
-    temp0i = simd_andw(*(v8si *) & mx, *(v8si *) ldexp_inv_8fff0);
+    v4sd temp0d = simd_cmpeqd(mx, simd_zerod);
+    v8si mxi = _mm256_castpd_si256(mx);
+    v8si temp0i = simd_andw(mxi, *(v8si *) ldexp_inv_8fff0);
     temp0i = simd_srliw(temp0i, 20);
     temp0i = simd_addw(temp0i, mpw);
     temp0i = simd_slliw(temp0i, 20);
 
-    yi = simd_orw(simd_andw(*(v8si *) & mx, *(v8si *) & ldexp_8fff0),
-                  simd_andw(temp0i, *(v8si *) ldexp_inv_8fff0));
+    v8si yi = simd_orw(simd_andw(mxi, *(v8si *) & ldexp_8fff0),
+                       simd_andw(temp0i, *(v8si *) ldexp_inv_8fff0));
 
-    y = simd_ord(simd_andd(temp0d, simd_zerod), simd_andnotd(temp0d, *(v4sd *) & yi));
-    return y;
+    return simd_andnotd(temp0d, _mm256_castsi256_pd(yi));
 }
 
 #endif /* _SIMD_FREXP_H_ */
